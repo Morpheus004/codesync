@@ -227,6 +227,47 @@ function App() {
     window.history.pushState({}, '', `?room=${id}`);
   };
 
+  // NEW: Handle creating nodes with paths
+  const handleCreateNode = (path: string, isFolder: boolean) => {
+      if (!yDoc) return;
+      const fileMap = yDoc.getMap('files');
+      
+      if (fileMap.has(path)) return; // Prevent duplicates
+
+      if (isFolder) {
+          // Folders are just keys ending in '/' with empty content
+          if (!path.endsWith('/')) path += '/';
+          fileMap.set(path, new Y.Text('')); 
+      } else {
+          fileMap.set(path, new Y.Text(''));
+          setActiveFile(path);
+      }
+  };
+
+  // NEW: Handle recursive delete
+  const handleDeleteNode = (path: string) => {
+      if (!yDoc) return;
+      const fileMap = yDoc.getMap('files');
+      
+      // Delete the node itself
+      fileMap.delete(path);
+
+      // If it's a folder, delete all children starting with that path
+      if (path.endsWith('/')) {
+          Array.from(fileMap.keys()).forEach(key => {
+              if (key.startsWith(path)) {
+                  fileMap.delete(key);
+              }
+          });
+      }
+
+      // If active file was deleted, switch to another
+      if (activeFile === path || activeFile.startsWith(path)) {
+          const remaining = Array.from(fileMap.keys()).filter(k => !k.endsWith('/'));
+          setActiveFile(remaining.length > 0 ? remaining[0] : '');
+      }
+  };
+
   const renderContent = () => {
     if (!isLoaded) return <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-white"/></div>;
 
@@ -256,8 +297,8 @@ function App() {
           files={files} 
           activeFile={activeFile} 
           onSelectFile={setActiveFile} 
-          onCreateFile={handleCreateFile}
-          onDeleteFile={handleDeleteFile}
+          onCreateNode={handleCreateNode} // Updated prop
+          onDeleteNode={handleDeleteNode} // Updated prop
       />
 
       {/* 2. Main Editor Area */}
