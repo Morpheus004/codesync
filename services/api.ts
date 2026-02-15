@@ -1,17 +1,24 @@
-import { ExecuteResponse, CodeLanguage, RoomInfo } from '../types';
+import { ExecuteResponse, CodeLanguage, RoomInfo, FileNode } from '../types';
 
-// Execution Server
 const EXECUTE_API_URL = 'http://localhost:5000';
-// Collaboration Server (API side)
 const COLLAB_API_URL = 'http://localhost:4000';
 
-export const executeCode = async (language: CodeLanguage, code: string, stdin?: string): Promise<ExecuteResponse> => {
+export const executeCode = async (
+    language: CodeLanguage, 
+    files: FileNode[], 
+    entryPoint: string, 
+    stdin?: string
+): Promise<ExecuteResponse> => {
     try {
         const response = await fetch(`${EXECUTE_API_URL}/execute`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ language, code, stdin }),
-            credentials: 'omit', 
+            body: JSON.stringify({ 
+                language, 
+                files, 
+                entryPoint, 
+                stdin 
+            }),
         });
 
         if (!response.ok) {
@@ -29,8 +36,6 @@ export const executeCode = async (language: CodeLanguage, code: string, stdin?: 
         };
     }
 };
-
-// --- Room Management APIs ---
 
 export const createRoom = async (roomId: string, title: string, ownerId?: string): Promise<RoomInfo> => {
     const response = await fetch(`${COLLAB_API_URL}/rooms`, {

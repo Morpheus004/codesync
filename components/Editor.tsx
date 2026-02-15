@@ -7,35 +7,17 @@ import { editor, languages, KeyMod, KeyCode } from 'monaco-editor';
 import { Peer } from '../types';
 
 interface EditorProps {
-  roomId: string;
-  username: string;
+  yDoc: Y.Doc; // Received from parent
+  provider: WebsocketProvider; // Received from parent
+  activeFile: string; // The file currently selected
   language: string;
   onCodeChange: (code: string) => void;
-  onConnectionStatusChange: (status: boolean) => void;
-  onPeersChange: (peers: Peer[]) => void;
-  onRunCode: () => void; // New Prop for Shortcut
+  onRunCode: () => void;
 }
 
 export interface EditorHandle {
     scrollToCursor: (peerId: number) => void;
 }
-
-const WEBSOCKET_ENDPOINT = 'ws://localhost:4000';
-
-const USER_COLORS = [
-  '#f87171', '#fb923c', '#fbbf24', '#a3e635', '#34d399', 
-  '#22d3ee', '#818cf8', '#e879f9', '#f472b6', '#f43f5e', 
-  '#0ea5e9', '#8b5cf6', '#d946ef'
-];
-
-const getUserColor = (username: string) => {
-    let hash = 0;
-    for (let i = 0; i < username.length; i++) {
-        hash = username.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const index = Math.abs(hash) % USER_COLORS.length;
-    return USER_COLORS[index];
-};
 
 const PYTHON_KEYWORDS = [
     'def', 'class', 'if', 'else', 'elif', 'for', 'while', 'try', 'except', 
@@ -45,144 +27,65 @@ const PYTHON_KEYWORDS = [
 ];
 
 const EditorComponent = forwardRef<EditorHandle, EditorProps>(({ 
-  roomId, 
-  username, 
+  yDoc,
+  provider,
+  activeFile,
   language, 
   onCodeChange,
-  onConnectionStatusChange,
-  onPeersChange,
   onRunCode
 }, ref) => {
   const [editorInstance, setEditorInstance] = useState<editor.IStandaloneCodeEditor | null>(null);
-  const [provider, setProvider] = useState<WebsocketProvider | null>(null);
-  const [yDoc, setYDoc] = useState<Y.Doc | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const completionDisposableRef = useRef<languages.IDisposable | null>(null);
 
   useImperativeHandle(ref, () => ({
     scrollToCursor: (peerId: number) => {
-      // Future implementation for jumping to peer
       console.log("Jump to cursor requested for:", peerId);
     }
   }));
 
-  const updateCursorStyles = (peers: Peer[]) => {
-    const styleId = 'yjs-cursor-styles';
-    let styleSheet = document.getElementById(styleId);
-    if (!styleSheet) {
-        styleSheet = document.createElement('style');
-        styleSheet.id = styleId;
-        document.head.appendChild(styleSheet);
+  // Bind Editor to the Active File in Yjs
+  useEffect(() => {
+    if (!editorInstance || !yDoc || !provider || !activeFile) return;
+
+    // 1. Get the Y.Text for the specific file
+    const fileMap = yDoc.getMap('files');
+    
+    // Safety check: ensure file exists
+    if (!fileMap.has(activeFile)) {
+        console.warn(`File ${activeFile} not found in Y.Doc`);
+        return;
     }
     
-    const css = peers.map(peer => `
-        .yRemoteSelectionHead-${peer.id} {
-            border-left: 2px solid ${peer.color};
-        }
-        .yRemoteSelectionHead-${peer.id}::after {
-            content: "${peer.name}";
-            position: absolute;
-            top: -20px;
-            left: -2px;
-            background: ${peer.color};
-            color: #1e1e1e;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 10px;
-            font-weight: bold;
-            pointer-events: none;
-            z-index: 100;
-            white-space: nowrap;
-        }
-        .yRemoteSelection-${peer.id} {
-            background-color: ${peer.color}40;
-        }
-    `).join('\n');
-    
-    styleSheet.innerHTML = css;
-  };
+    const yText = fileMap.get(activeFile) as Y.Text;
 
-  useEffect(() => {
-    if (!roomId) return;
-
-    if (provider) provider.destroy();
-    if (yDoc) yDoc.destroy();
-
-    const doc = new Y.Doc();
-    setYDoc(doc);
-
-    const wsProvider = new WebsocketProvider(WEBSOCKET_ENDPOINT, roomId, doc);
-
-    wsProvider.on('status', (event: any) => {
-      onConnectionStatusChange(event.status === 'connected');
-    });
-
-    const awareness = wsProvider.awareness;
-    const color = getUserColor(username);
-    
-    awareness.setLocalStateField('user', {
-      name: username,
-      color: color
-    });
-
-    awareness.on('change', () => {
-      const states = awareness.getStates();
-      const peers: Peer[] = [];
-      
-      states.forEach((state: any, clientId: number) => {
-        if (state.user && clientId !== doc.clientID) {
-            peers.push({
-                id: clientId,
-                name: state.user.name,
-                color: state.user.color,
-                isTyping: state.isTyping
-            });
-        }
-      });
-      
-      onPeersChange(peers);
-      updateCursorStyles(peers);
-    });
-
-    setProvider(wsProvider);
-
-    return () => {
-      wsProvider.destroy();
-      doc.destroy();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId]);
-
-  useEffect(() => {
-    if (!editorInstance || !yDoc || !provider) return;
-    const type = yDoc.getText('monaco');
-
+    // 2. Destroy old binding
     if (bindingRef.current) bindingRef.current.destroy();
 
+    // 3. Create new binding
     const binding = new MonacoBinding(
-        type,
+        yText,
         editorInstance.getModel()!,
         new Set([editorInstance]),
         provider.awareness
     );
     bindingRef.current = binding;
+    
+    // 4. Update local state
     onCodeChange(editorInstance.getValue());
 
     return () => {
         bindingRef.current?.destroy();
     };
-  }, [yDoc, provider, editorInstance]);
+  }, [yDoc, provider, editorInstance, activeFile]);
 
   const handleEditorDidMount: OnMount = (editor, monaco) => {
     setEditorInstance(editor);
 
-    // 1. Register Custom Python IntelliSense
-    // Ensure we don't register duplicate providers if component re-mounts
-    if (completionDisposableRef.current) {
-        completionDisposableRef.current.dispose();
-    }
-
+    // Python IntelliSense
+    if (completionDisposableRef.current) completionDisposableRef.current.dispose();
+    
     completionDisposableRef.current = monaco.languages.registerCompletionItemProvider('python', {
         provideCompletionItems: (model, position) => {
             const word = model.getWordUntilPosition(position);
@@ -192,28 +95,22 @@ const EditorComponent = forwardRef<EditorHandle, EditorProps>(({
                 startColumn: word.startColumn,
                 endColumn: word.endColumn,
             };
-
             const suggestions = PYTHON_KEYWORDS.map(keyword => ({
                 label: keyword,
                 kind: monaco.languages.CompletionItemKind.Keyword,
                 insertText: keyword,
                 range: range,
             }));
-
             return { suggestions: suggestions };
         }
     });
     
-    // 2. Bind Shortcuts (Ctrl+Enter to Run)
+    // Shortcuts
     editor.addCommand(KeyMod.CtrlCmd | KeyCode.Enter, () => {
-        console.log("Shortcut Triggered: Run Code");
-        // We use a timeout to break out of the editor's execution stack
-        setTimeout(() => {
-            onRunCode();
-        }, 0);
+        setTimeout(() => onRunCode(), 0);
     });
 
-    // 3. Typing Indicator
+    // Typing Indicator
     editor.onDidChangeModelContent(() => {
         onCodeChange(editor.getValue());
         if (provider) {
@@ -226,12 +123,9 @@ const EditorComponent = forwardRef<EditorHandle, EditorProps>(({
     });
   };
 
-  // Cleanup provider on unmount
   useEffect(() => {
       return () => {
-          if (completionDisposableRef.current) {
-              completionDisposableRef.current.dispose();
-          }
+          if (completionDisposableRef.current) completionDisposableRef.current.dispose();
       };
   }, []);
 
@@ -249,10 +143,7 @@ const EditorComponent = forwardRef<EditorHandle, EditorProps>(({
         padding: { top: 16 },
         cursorBlinking: 'smooth',
         cursorSmoothCaretAnimation: 'on',
-        suggest: {
-            showKeywords: true,
-            showSnippets: true,
-        }
+        suggest: { showKeywords: true, showSnippets: true }
       }}
       onMount={handleEditorDidMount}
       loading={<div className="text-white p-4">Loading Editor...</div>}

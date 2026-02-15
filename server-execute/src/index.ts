@@ -20,15 +20,25 @@ app.use(cors({
 app.options('*', cors());
 app.use(express.json() as any);
 
+// We now create a 'jobs' directory to hold sub-folders for each execution
 const TEMP_DIR = path.join(__dirname, '../temp'); 
 
 if (!fs.existsSync(TEMP_DIR)) {
     fs.mkdirSync(TEMP_DIR, { recursive: true });
 }
 
+interface File {
+    name: string;
+    content: string;
+}
+
 interface ExecuteRequest {
     language: 'python' | 'javascript';
-    code: string;
+    // New: Multi-file support
+    files?: File[];
+    entryPoint?: string;
+    // Legacy: Single file support
+    code?: string;
     stdin?: string;
 }
 
@@ -43,54 +53,91 @@ const EXECUTION_COMMANDS: Record<string, string> = {
 };
 
 app.post('/execute', async (req, res) => {
-    const { language, code, stdin } = req.body as ExecuteRequest;
+    // 1. Parse Request
+    const { language, stdin } = req.body as ExecuteRequest;
+    let { files, entryPoint, code } = req.body as ExecuteRequest;
 
-    if (!code || !language || !DOCKER_IMAGES[language]) {
-        return res.status(400).json({ error: 'Invalid language or empty code' });
+    // 2. Normalization (Handle Legacy Frontend)
+    if (!files || files.length === 0) {
+        if (code) {
+            // Convert legacy single-code request to multi-file format
+            const ext = language === 'python' ? 'py' : 'js';
+            files = [{ name: `main.${ext}`, content: code }];
+            entryPoint = `main.${ext}`;
+        } else {
+            return res.status(400).json({ error: 'No code or files provided' });
+        }
     }
 
+    if (!entryPoint) {
+         // Default to the first file if not specified
+         entryPoint = files[0].name;
+    }
+
+    // 3. Validation
+    if (!DOCKER_IMAGES[language]) {
+        return res.status(400).json({ error: 'Unsupported language' });
+    }
+
+    // 4. Job Setup (Create unique folder)
     const jobID = uuidv4();
-    const fileName = `${jobID}.${language === 'python' ? 'py' : 'js'}`;
-    const filePath = path.join(TEMP_DIR, fileName);
+    const jobDir = path.join(TEMP_DIR, jobID); 
 
     try {
-        await fs.promises.writeFile(filePath, code);
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        
+        // Write all files to the job directory
+        for (const file of files) {
+            const filePath = path.join(jobDir, file.name);
+            
+            // Security: Prevent directory traversal (e.g. name: "../../hack.txt")
+            const resolvedPath = path.resolve(filePath);
+            if (!resolvedPath.startsWith(path.resolve(jobDir))) {
+                 throw new Error(`Security Error: Invalid file path ${file.name}`);
+            }
+            
+            await fs.promises.writeFile(filePath, file.content);
+        }
     } catch (err) {
         console.error("File write error:", err);
         return res.status(500).json({ error: 'Failed to write code to disk' });
     }
 
-    const absolutePath = path.resolve(filePath).replace(/\\/g, '/');
-
+    // 5. Docker Execution
+    // Windows Compatibility: Force forward slashes for Docker mounts
+    const absoluteJobDir = path.resolve(jobDir).replace(/\\/g, '/');
+    
     const dockerArgs = [
         'run',
         '--rm',
-        '-i',
-        '--network', 'none',
-        '--memory', '128m',
+        '-i',                // Interactive stdin
+        '--network', 'none', // Isolation
+        '--memory', '128m',  // Quota
         '--cpus', '0.5',
-        '-v', `${absolutePath}:/app/code.${language === 'python' ? 'py' : 'js'}:ro`,
+        '-v', `${absoluteJobDir}:/app/code:ro`, // Mount the WHOLE folder
+        '-w', '/app/code',                      // Set working directory inside container
         DOCKER_IMAGES[language],
         EXECUTION_COMMANDS[language],
-        `/app/code.${language === 'python' ? 'py' : 'js'}`
+        entryPoint           // Run the specific entry file
     ];
 
-    console.log(`Executing job ${jobID} in ${language}`);
+    console.log(`[Job ${jobID}] Executing ${language} (Entry: ${entryPoint})`);
 
     const child = spawn('docker', dockerArgs);
 
-    // --- FIX APPLIED HERE ---
+    // Handle Input
     if (stdin) {
         const inputToSend = stdin.endsWith('\n') ? stdin : stdin + '\n';
         child.stdin.write(inputToSend);
     }
     child.stdin.end();
-    // ------------------------
 
     let stdout = '';
     let stderr = '';
+    let isTimedOut = false;
 
     const timeout = setTimeout(() => {
+        isTimedOut = true;
         child.kill();
         stdout += '\n[System]: Execution timed out (10s limit).';
     }, 10000);
@@ -105,20 +152,24 @@ app.post('/execute', async (req, res) => {
 
     child.on('close', async (code) => {
         clearTimeout(timeout);
+        
+        // Cleanup: Remove the entire job directory
         try {
-            await fs.promises.unlink(filePath);
+            await fs.promises.rm(jobDir, { recursive: true, force: true });
         } catch (e) {
             console.error("Cleanup error:", e);
         }
 
-        res.json({
-            output: stdout,
-            error: stderr,
-            exitCode: code
-        });
+        if (!res.headersSent) {
+            res.json({
+                output: stdout,
+                error: stderr,
+                exitCode: code
+            });
+        }
     });
 });
 
 app.listen(PORT, () => {
-    console.log(`Execution Engine running on port ${PORT}`);
+    console.log(`Execution Engine (Multi-File Ready) running on port ${PORT}`);
 });

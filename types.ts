@@ -25,3 +25,10 @@ export interface RoomInfo {
     updatedAt: string;
     activeUsers: number;
 }
+
+// NEW: File Interface
+export interface FileNode {
+    name: string;
+    language: string; // 'python' | 'javascript' | 'json', etc.
+    content?: string; // Optional because Yjs holds the real content
+}
