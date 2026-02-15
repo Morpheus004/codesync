@@ -1,0 +1,51 @@
+# --- Dependencies (Recursive for root and all sub-folders) ---
+node_modules/
+.pnp
+.pnp.js
+
+# Note: Usually lock files are committed, but keeping them ignored per your previous setup.
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# --- Environment Variables (CRITICAL) ---
+# Ignores .env files in root AND client/, server-collab/, server-execute/
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+*.env
+*.env.*
+
+# --- Build Outputs ---
+dist/
+build/
+out/
+coverage/
+.next/
+.vercel/
+
+# --- Logs ---
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# --- System & IDE Files ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# --- Project Specific Temporaries ---
+# Ignores the temp execution folder in server-execute and anywhere else
+temp/

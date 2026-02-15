@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    /* Base Options */
+    "target": "ES2022",
+    "module": "CommonJS",             // Best for Node.js backends using ts-node
+    "moduleResolution": "Node",       // Standard Node resolution strategy
+    "esModuleInterop": true,          // Fixes import problems with CommonJS modules
+    "skipLibCheck": true,             // Ignores errors in node_modules
+    "forceConsistentCasingInFileNames": true,
+
+    /* Strictness */
+    "strict": true,                   // Enables strict type checking (recommended)
+    "noImplicitAny": false,           // Set to true later if you want stricter types
+
+    /* Output */
+    "outDir": "./dist",               // Where built files go
+    "rootDir": "./src",               // Where source files live
+    "noEmit": false,                  // Allow file generation for production builds
+    
+    /* Type Definitions */
+    // This ensures your custom types.d.ts is picked up
+    "typeRoots": ["./node_modules/@types", "./src/types"] 
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules"]
+}

@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+body {
+  margin: 0;
+  background-color: #0f172a;
+  color: white;
+}
+
+/* Monaco Editor Remote Cursor Styles */
+.monaco-editor .yRemoteSelection {
+    background-color: rgba(250, 204, 21, 0.3); 
+}
+
+.monaco-editor .yRemoteSelectionHead {
+    position: absolute;
+    border-left: 2px solid #fbbf24;
+    height: 100%;
+    box-sizing: border-box;
+    z-index: 10;
+}
+
+/* Cursor Name Label */
+.monaco-editor .yRemoteSelectionHead::after {
+    position: absolute;
+    top: -18px;
+    left: -2px;
+    color: white;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 2px 2px 2px 0;
+    white-space: nowrap;
+    font-weight: 600;
+    pointer-events: none;
+    z-index: 50;
+    font-family: 'Inter', system-ui, sans-serif;
+    opacity: 1;
+    transition: opacity 0.2s ease-in-out;
+}
+
+/* Ensure the cursor labels are always on top */
+.monaco-editor .yRemoteSelectionHead {
+    z-index: 50 !important;
+}
+.monaco-editor .yRemoteSelectionHead::after {
+    box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+}
+
+/* Resizer Handle Styles */
+.resizer-handle {
+    width: 6px;
+    background-color: #1e293b; /* dark-800 */
+    cursor: col-resize;
+    transition: background-color 0.2s;
+    border-left: 1px solid #334155; /* dark-700 */
+    border-right: 1px solid #0f172a; /* dark-900 */
+    position: relative;
+    z-index: 40;
+}
+
+.resizer-handle:hover, .resizer-handle.active {
+    background-color: #6366f1; /* indigo-500 */
+    border-color: #6366f1;
+}
+
+/* Visual Grip dots in the center of the handle */
+.resizer-handle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    height: 30px;
+    width: 2px;
+    background-color: #475569; /* slate-600 */
+    border-radius: 1px;
+}
+
+.resizer-handle:hover::after, .resizer-handle.active::after {
+    background-color: white;
+}

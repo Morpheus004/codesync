@@ -1,0 +1,5 @@
+{
+  "name": "CodeSync",
+  "description": "A distributed collaborative code editor with real-time synchronization and secure remote code execution. Features a Monaco-based editor, live cursor tracking, and a sandboxed runtime environment.",
+  "requestFramePermissions": []
+}

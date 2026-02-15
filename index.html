@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CodeSync - Collaborative Editor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'sans-serif'],
+              mono: ['JetBrains Mono', 'monospace'],
+            },
+            colors: {
+              dark: {
+                900: '#0f172a',
+                800: '#1e293b',
+                700: '#334155',
+              }
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      body {
+        background-color: #0f172a;
+        color: #e2e8f0;
+      }
+      /* Custom Scrollbar */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #1e293b; 
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #475569; 
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #64748b; 
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.4",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+    "lucide-react": "https://esm.sh/lucide-react@^0.564.0",
+    "express": "https://esm.sh/express@^5.2.1",
+    "cors": "https://esm.sh/cors@^2.8.6",
+    "body-parser": "https://esm.sh/body-parser@^2.2.2",
+    "@clerk/clerk-react": "https://esm.sh/@clerk/clerk-react@^5.60.1",
+    "child_process": "https://esm.sh/child_process@^1.0.2",
+    "url": "https://esm.sh/url@^0.11.4",
+    "fs": "https://esm.sh/fs@^0.0.1-security",
+    "dotenv": "https://esm.sh/dotenv@^17.3.1",
+    "uuid": "https://esm.sh/uuid@^13.0.0",
+    "buffer": "https://esm.sh/buffer@^6.0.3",
+    "path": "https://esm.sh/path@^0.12.7",
+    "ws": "https://esm.sh/ws@^8.19.0",
+    "mongoose": "https://esm.sh/mongoose@^9.2.1",
+    "http": "https://esm.sh/http@^0.0.1-security",
+    "yjs": "https://esm.sh/yjs@^13.6.29",
+    "y-websocket/": "https://esm.sh/y-websocket@^3.0.0/",
+    "y-websocket": "https://esm.sh/y-websocket@^3.0.0",
+    "@monaco-editor/react": "https://esm.sh/@monaco-editor/react@^4.7.0",
+    "monaco-editor": "https://esm.sh/monaco-editor@^0.55.1",
+    "y-monaco": "https://esm.sh/y-monaco@^0.1.6"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+  <body>
+    <div id="root"></div>
+  <script type="module" src="/index.tsx"></script>
+</body>
+</html>
