@@ -1,17 +1,18 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { SignedIn, SignedOut, SignInButton, UserButton, useUser } from '@clerk/clerk-react';
 import { Terminal, Code2, Wifi, WifiOff, Play, Loader2, LayoutDashboard, Share2, Keyboard } from 'lucide-react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import EditorComponent, { EditorHandle } from './components/Editor';
 import TerminalComponent from './components/Terminal';
-import FileExplorer from './components/FileExplorer'; // NEW
+import FileExplorer from './components/FileExplorer'; 
 import RoomDialog from './components/RoomDialog';
 import Dashboard from './components/Dashboard';
 import { executeCode, createRoom } from './services/api';
 import { Peer, FileNode } from './types';
 
-type Language = 'python' | 'javascript';
+// Updated Languages
+type Language = 'python' | 'javascript' | 'cpp' | 'java';
 type ViewState = 'dashboard' | 'editor' | 'create' | 'join';
 
 const WEBSOCKET_ENDPOINT = 'ws://localhost:4000';
@@ -30,12 +31,23 @@ const getUserColor = (username: string) => {
     return USER_COLORS[Math.abs(hash) % USER_COLORS.length];
 };
 
+// Auto-detect language
+const getLanguageFromFilename = (filename: string): Language => {
+    if (filename.endsWith('.js') || filename.endsWith('.ts')) return 'javascript';
+    if (filename.endsWith('.cpp') || filename.endsWith('.h')) return 'cpp';
+    if (filename.endsWith('.java')) return 'java';
+    return 'python'; // Default
+};
+
 function App() {
   const { user, isLoaded } = useUser();
   const [roomId, setRoomId] = useState<string | null>(null);
   const [output, setOutput] = useState<string>('Ready to execute...');
   const [isExecuting, setIsExecuting] = useState(false);
+  
+  // State is now derived or auto-updated
   const [language, setLanguage] = useState<Language>('python');
+  
   const [isConnected, setIsConnected] = useState(false);
   const [connectedPeers, setConnectedPeers] = useState<Peer[]>([]);
   
@@ -54,11 +66,17 @@ function App() {
   const [terminalWidth, setTerminalWidth] = useState(400);
   const [isResizing, setIsResizing] = useState(false);
 
+  // Sync Language with Active File
+  useEffect(() => {
+      if (activeFile) {
+          setLanguage(getLanguageFromFilename(activeFile));
+      }
+  }, [activeFile]);
+
   // Initialize Yjs when Room ID is set
   useEffect(() => {
     if (!roomId) return;
 
-    // Cleanup old connections
     if (provider) provider.destroy();
     if (yDoc) yDoc.destroy();
 
@@ -69,7 +87,6 @@ function App() {
         setIsConnected(event.status === 'connected');
     });
 
-    // Awareness Setup
     const awareness = wsProvider.awareness;
     const username = user?.fullName || user?.username || "Anonymous";
     awareness.setLocalStateField('user', {
@@ -93,22 +110,17 @@ function App() {
         setConnectedPeers(peers);
     });
 
-    // File System Sync Logic
     const fileMap = doc.getMap('files');
     
-    // Observer: Update React state when Yjs map changes
     fileMap.observe(() => {
         setFiles(Array.from(fileMap.keys()));
     });
 
-    // Wait for sync to ensure we have data or initialize default
     wsProvider.on('sync', (isSynced: boolean) => {
         if (isSynced && fileMap.size === 0) {
-            // Initialize default file if empty
             fileMap.set('main.py', new Y.Text('print("Hello CodeSync!")\n'));
         }
         
-        // Set initial active file
         const keys = Array.from(fileMap.keys());
         if (keys.length > 0) {
             setFiles(keys);
@@ -126,9 +138,8 @@ function App() {
         doc.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, user]); // Re-run if room or user changes
+  }, [roomId, user]); 
 
-  // URL Param Logic
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room');
@@ -138,24 +149,38 @@ function App() {
     }
   }, []);
 
-  const handleCreateFile = (name: string) => {
+  const handleCreateNode = (path: string, isFolder: boolean) => {
       if (!yDoc) return;
       const fileMap = yDoc.getMap('files');
-      if (!fileMap.has(name)) {
-          fileMap.set(name, new Y.Text(''));
-          setActiveFile(name);
+      if (fileMap.has(path)) return; 
+
+      if (isFolder) {
+          if (!path.endsWith('/')) path += '/';
+          fileMap.set(path, new Y.Text('')); 
+      } else {
+          fileMap.set(path, new Y.Text(''));
+          setActiveFile(path);
       }
   };
 
-  const handleDeleteFile = (name: string) => {
+  const handleDeleteNode = (path: string) => {
       if (!yDoc) return;
       const fileMap = yDoc.getMap('files');
-      fileMap.delete(name);
-      
-      // If we deleted the active file, switch to another
-      if (activeFile === name) {
-          const remaining = Array.from(fileMap.keys());
-          if (remaining.length > 0) setActiveFile(remaining[0]);
+      fileMap.delete(path);
+
+      if (path.endsWith('/')) {
+          Array.from(fileMap.keys()).forEach(key => {
+              if (key.startsWith(path)) fileMap.delete(key);
+          });
+      }
+
+      if (activeFile === path || activeFile.startsWith(path)) {
+          const remaining = Array.from(fileMap.keys()).filter(k => !k.endsWith('/'));
+          if (remaining.length > 0) {
+              setActiveFile(remaining[0]);
+          } else {
+              setActiveFile('');
+          }
       }
   };
 
@@ -165,19 +190,20 @@ function App() {
     setOutput('Bundling files & running container...');
     setActiveTab('output'); 
     
-    // Bundle all files from Yjs
     const fileMap = yDoc.getMap('files');
     const filesPayload: FileNode[] = [];
     
     fileMap.forEach((content: any, name: string) => {
+        if (name.endsWith('/')) return;
         filesPayload.push({
             name,
-            language: name.endsWith('.js') ? 'javascript' : 'python',
+            language: getLanguageFromFilename(name),
             content: (content as Y.Text).toString()
         });
     });
 
     try {
+      // Use the derived language state
       const result = await executeCode(language, filesPayload, activeFile, stdin);
       if (result.error) {
          setOutput(`Error:\n${result.error}`);
@@ -191,7 +217,7 @@ function App() {
     }
   };
 
-  // Layout Resizing Logic
+  // Layout Resizing
   const startResizing = useCallback((e: React.MouseEvent) => {
     e.preventDefault(); e.stopPropagation(); setIsResizing(true);
   }, []);
@@ -227,44 +253,16 @@ function App() {
     window.history.pushState({}, '', `?room=${id}`);
   };
 
-  // NEW: Handle creating nodes with paths
-  const handleCreateNode = (path: string, isFolder: boolean) => {
+  const handleFileUpload = async (fileList: FileList) => {
       if (!yDoc) return;
       const fileMap = yDoc.getMap('files');
-      
-      if (fileMap.has(path)) return; // Prevent duplicates
 
-      if (isFolder) {
-          // Folders are just keys ending in '/' with empty content
-          if (!path.endsWith('/')) path += '/';
-          fileMap.set(path, new Y.Text('')); 
-      } else {
-          fileMap.set(path, new Y.Text(''));
-          setActiveFile(path);
-      }
-  };
-
-  // NEW: Handle recursive delete
-  const handleDeleteNode = (path: string) => {
-      if (!yDoc) return;
-      const fileMap = yDoc.getMap('files');
-      
-      // Delete the node itself
-      fileMap.delete(path);
-
-      // If it's a folder, delete all children starting with that path
-      if (path.endsWith('/')) {
-          Array.from(fileMap.keys()).forEach(key => {
-              if (key.startsWith(path)) {
-                  fileMap.delete(key);
-              }
-          });
-      }
-
-      // If active file was deleted, switch to another
-      if (activeFile === path || activeFile.startsWith(path)) {
-          const remaining = Array.from(fileMap.keys()).filter(k => !k.endsWith('/'));
-          setActiveFile(remaining.length > 0 ? remaining[0] : '');
+      for (let i = 0; i < fileList.length; i++) {
+          const file = fileList[i];
+          const path = file.webkitRelativePath || file.name;
+          if (path.includes('node_modules') || path.startsWith('.')) continue;
+          const content = await file.text();
+          fileMap.set(path, new Y.Text(content));
       }
   };
 
@@ -292,18 +290,16 @@ function App() {
     <div className="flex w-full h-full animate-in fade-in duration-300 relative">
       {isResizing && <div className="absolute inset-0 z-50 cursor-col-resize bg-transparent" />}
       
-      {/* 1. File Explorer Sidebar */}
       <FileExplorer 
           files={files} 
           activeFile={activeFile} 
           onSelectFile={setActiveFile} 
-          onCreateNode={handleCreateNode} // Updated prop
-          onDeleteNode={handleDeleteNode} // Updated prop
+          onCreateNode={handleCreateNode}
+          onDeleteNode={handleDeleteNode}
+          onUpload={handleFileUpload}
       />
 
-      {/* 2. Main Editor Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between px-4 py-2 bg-dark-800 border-b border-dark-700">
           <div className="flex items-center gap-3">
              <button 
@@ -314,10 +310,13 @@ function App() {
                 <Share2 className="w-3 h-3" /> {roomId}
              </button>
              <div className="h-4 w-px bg-dark-600 mx-2"></div>
-             {/* Current File Display */}
              <span className="text-sm font-medium text-slate-300 flex items-center gap-2">
                 <Code2 className="w-4 h-4 text-indigo-400" />
                 {activeFile}
+             </span>
+             {/* Auto-detected Language Badge */}
+             <span className="text-xs text-slate-500 bg-dark-900 px-2 py-0.5 rounded border border-dark-600 uppercase font-bold tracking-wider">
+                {language === 'cpp' ? 'C++' : language}
              </span>
           </div>
           <button
@@ -332,15 +331,14 @@ function App() {
           </button>
         </div>
         
-        {/* Editor Instance */}
         <div className="flex-1 relative">
            {yDoc && provider && activeFile && (
               <EditorComponent 
                 yDoc={yDoc}
                 provider={provider}
                 activeFile={activeFile}
-                language={activeFile.endsWith('.js') ? 'javascript' : 'python'}
-                onCodeChange={() => {}} // Yjs handles this, we might not need local state anymore
+                language={language} // Pass auto-detected language
+                onCodeChange={() => {}} 
                 onRunCode={handleRunCode}
               />
            )}
@@ -349,7 +347,6 @@ function App() {
 
       <div className={`resizer-handle flex-shrink-0 ${isResizing ? 'active' : ''}`} onMouseDown={startResizing} />
 
-      {/* 3. Terminal Pane */}
       <div className="flex-shrink-0 bg-dark-900 flex flex-col border-l border-dark-700 shadow-xl z-20" style={{ width: terminalWidth }}>
         <div className="flex items-center bg-dark-800 border-b border-dark-700">
            <button onClick={() => setActiveTab('output')} className={`flex-1 px-4 py-2 text-sm font-medium flex items-center justify-center gap-2 transition-colors border-b-2 ${activeTab === 'output' ? 'text-white bg-dark-700/50 border-indigo-500' : 'text-slate-400 hover:text-slate-200 hover:bg-dark-700/30 border-transparent'}`}> <Terminal className="w-4 h-4" /> Output </button>
@@ -364,7 +361,6 @@ function App() {
 
   return (
     <div className={`flex flex-col h-screen bg-dark-900 text-slate-300 ${isResizing ? 'cursor-col-resize select-none' : ''}`}>
-      {/* Header (Same as before but stripped for brevity) */}
       <header className="flex items-center justify-between px-6 py-3 bg-dark-800 border-b border-dark-700">
          <div className="flex items-center gap-3 cursor-pointer" onClick={() => { if (user) { setViewState('dashboard'); window.history.pushState({}, '', window.location.pathname); setRoomId(null); }}}>
             <div className="p-2 bg-indigo-600 rounded-lg"><Code2 className="w-5 h-5 text-white" /></div>

@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { FileCode, FilePlus, Trash2, Folder, FolderOpen, ChevronRight, ChevronDown, FolderPlus, FileJson } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { FileCode, FilePlus, Trash2, Folder, FolderOpen, ChevronRight, ChevronDown, FolderPlus, FileJson, Upload } from 'lucide-react';
 
 interface FileExplorerProps {
   files: string[];
@@ -7,6 +7,7 @@ interface FileExplorerProps {
   onSelectFile: (fileName: string) => void;
   onCreateNode: (path: string, isFolder: boolean) => void;
   onDeleteNode: (path: string) => void;
+  onUpload?: (files: FileList) => void;
 }
 
 // Helper to build tree structure from paths
@@ -46,6 +47,8 @@ const FileIcon = ({ name }: { name: string }) => {
     if (name.endsWith('.json')) return <FileJson className="w-4 h-4 text-yellow-500" />;
     if (name.endsWith('.py')) return <FileCode className="w-4 h-4 text-blue-400" />;
     if (name.endsWith('.js') || name.endsWith('.ts')) return <FileCode className="w-4 h-4 text-yellow-400" />;
+    if (name.endsWith('.cpp') || name.endsWith('.h')) return <FileCode className="w-4 h-4 text-blue-600" />;
+    if (name.endsWith('.java')) return <FileCode className="w-4 h-4 text-orange-500" />;
     return <FileCode className="w-4 h-4 text-slate-400" />;
 };
 
@@ -54,13 +57,25 @@ export default function FileExplorer({
   activeFile, 
   onSelectFile, 
   onCreateNode, 
-  onDeleteNode 
+  onDeleteNode,
+  onUpload
 }: FileExplorerProps) {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['root']));
   const [creatingState, setCreatingState] = useState<{ type: 'file' | 'folder', parentPath: string } | null>(null);
   const [newName, setNewName] = useState('');
 
   const tree = useMemo(() => buildTree(files), [files]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && onUpload) {
+        onUpload(e.target.files);
+    }
+  };
 
   const toggleFolder = (path: string) => {
       const next = new Set(expandedFolders);
@@ -99,8 +114,8 @@ export default function FileExplorer({
                  <div 
                     className={`group flex items-center justify-between py-1 px-2 rounded cursor-pointer select-none transition-colors ${
                         activeFile === node.path && node.type === 'file'
-                        ? 'bg-indigo-600/20 text-indigo-300' 
-                        : 'hover:bg-dark-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-indigo-600/20 text-indigo-300 border-l-2 border-indigo-500' 
+                        : 'hover:bg-dark-800 text-slate-400 hover:text-slate-200 border-l-2 border-transparent'
                     }`}
                     onClick={(e) => {
                         e.stopPropagation();
@@ -164,6 +179,19 @@ export default function FileExplorer({
       <div className="flex items-center justify-between px-4 py-3 border-b border-dark-700 bg-dark-800">
         <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Explorer</span>
         <div className="flex gap-1">
+             <button onClick={handleUploadClick} className="p-1 hover:bg-dark-700 rounded text-slate-400 hover:text-white" title="Upload Folder">
+                <Upload className="w-4 h-4" />
+             </button>
+             <input
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
+                onChange={handleFileChange}
+                // @ts-ignore
+                webkitdirectory="" 
+                directory="" 
+                multiple
+             />
             <button onClick={() => setCreatingState({ type: 'folder', parentPath: '' })} className="p-1 hover:bg-dark-700 rounded text-slate-400 hover:text-white" title="New Folder"><FolderPlus className="w-4 h-4" /></button>
             <button onClick={() => setCreatingState({ type: 'file', parentPath: '' })} className="p-1 hover:bg-dark-700 rounded text-slate-400 hover:text-white" title="New File"><FilePlus className="w-4 h-4" /></button>
         </div>

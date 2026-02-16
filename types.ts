@@ -4,7 +4,7 @@ export interface ExecuteResponse {
     exitCode?: number;
 }
 
-export type CodeLanguage = 'python' | 'javascript';
+export type CodeLanguage = 'python' | 'javascript' | 'cpp' | 'java';
 
 export interface UserCursor {
     name: string;

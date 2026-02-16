@@ -32,21 +32,40 @@ interface File {
 }
 
 interface ExecuteRequest {
-    language: 'python' | 'javascript';
+    language: 'python' | 'javascript' | 'cpp' | 'java';
     files?: File[];
     entryPoint?: string;
     code?: string;
     stdin?: string;
 }
 
+// FIX: Use active, maintained Docker images
 const DOCKER_IMAGES: Record<string, string> = {
     python: 'python:3.10-slim',
-    javascript: 'node:18-alpine'
+    javascript: 'node:18-alpine',
+    cpp: 'gcc:latest',              // Standard GCC image
+    java: 'eclipse-temurin:17-jdk'  // Reliable JDK 17 image
 };
 
-const EXECUTION_COMMANDS: Record<string, string> = {
-    python: 'python',
-    javascript: 'node'
+// FIX: Dynamic command generation for Compiled vs Interpreted languages
+const getRunCommand = (language: string, entryPoint: string): string[] => {
+    switch (language) {
+        case 'python':
+            return ['python', entryPoint];
+        case 'javascript':
+            return ['node', entryPoint];
+        case 'cpp':
+            // 1. Compile (g++ -o out main.cpp) 
+            // 2. Run (./out)
+            return ['/bin/sh', '-c', `g++ -o out "${entryPoint}" && ./out`];
+        case 'java':
+            // 1. Compile (javac Main.java)
+            // 2. Run (java Main) - Note: remove .java extension for execution
+            const className = entryPoint.replace('.java', '');
+            return ['/bin/sh', '-c', `javac "${entryPoint}" && java "${className}"`];
+        default:
+            return [];
+    }
 };
 
 app.post('/execute', async (req, res) => {
@@ -55,22 +74,29 @@ app.post('/execute', async (req, res) => {
 
     if (!files || files.length === 0) {
         if (code) {
-            const ext = language === 'python' ? 'py' : 'js';
-            files = [{ name: `main.${ext}`, content: code }];
-            entryPoint = `main.${ext}`;
+            // Default extensions for single-file mode
+            const extensions: Record<string, string> = {
+                python: 'py', javascript: 'js', cpp: 'cpp', java: 'java'
+            };
+            const ext = extensions[language] || 'txt';
+            
+            // Java requires class name to match file name. We default to 'Main'.
+            const fileName = language === 'java' ? 'Main.java' : `main.${ext}`;
+            
+            files = [{ name: fileName, content: code }];
+            entryPoint = fileName;
         } else {
             return res.status(400).json({ error: 'No code or files provided' });
         }
     }
 
     if (!entryPoint) {
-         // Filter out folders (names ending in /) when picking default entry
          const validFiles = files.filter(f => !f.name.endsWith('/'));
-         entryPoint = validFiles.length > 0 ? validFiles[0].name : 'main.py';
+         entryPoint = validFiles.length > 0 ? validFiles[0].name : 'main.txt';
     }
 
     if (!DOCKER_IMAGES[language]) {
-        return res.status(400).json({ error: 'Unsupported language' });
+        return res.status(400).json({ error: `Unsupported language: ${language}` });
     }
 
     const jobID = uuidv4();
@@ -83,16 +109,13 @@ app.post('/execute', async (req, res) => {
             const filePath = path.join(jobDir, file.name);
             const resolvedPath = path.resolve(filePath);
             
-            // Security Check
             if (!resolvedPath.startsWith(path.resolve(jobDir))) {
                  throw new Error(`Security Error: Invalid file path ${file.name}`);
             }
 
-            // Create parent directories recursively
             const dirName = path.dirname(filePath);
             await fs.promises.mkdir(dirName, { recursive: true });
 
-            // Only write content if it's a file (not a folder key ending in /)
             if (!file.name.endsWith('/')) {
                 await fs.promises.writeFile(filePath, file.content);
             }
@@ -103,19 +126,19 @@ app.post('/execute', async (req, res) => {
     }
 
     const absoluteJobDir = path.resolve(jobDir).replace(/\\/g, '/');
+    const runCommand = getRunCommand(language, entryPoint);
     
     const dockerArgs = [
         'run',
         '--rm',
         '-i',
         '--network', 'none',
-        '--memory', '128m',
-        '--cpus', '0.5',
-        '-v', `${absoluteJobDir}:/app/code:ro`,
+        '--memory', '256m', // Increased for Java JVM/GCC compilation
+        '--cpus', '1.0',    // Increased CPU for compilation
+        '-v', `${absoluteJobDir}:/app/code`, 
         '-w', '/app/code',
         DOCKER_IMAGES[language],
-        EXECUTION_COMMANDS[language],
-        entryPoint
+        ...runCommand
     ];
 
     console.log(`[Job ${jobID}] Executing ${language} (Entry: ${entryPoint})`);
@@ -133,8 +156,8 @@ app.post('/execute', async (req, res) => {
 
     const timeout = setTimeout(() => {
         child.kill();
-        stdout += '\n[System]: Execution timed out (10s limit).';
-    }, 10000);
+        stdout += '\n[System]: Execution timed out (15s limit).';
+    }, 15000); // Increased timeout for compilation time
 
     child.stdout.on('data', (data) => { stdout += data.toString(); });
     child.stderr.on('data', (data) => { stderr += data.toString(); });
@@ -154,5 +177,5 @@ app.post('/execute', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`Execution Engine (Multi-File + Folders) running on port ${PORT}`);
+    console.log(`Execution Engine (Polyglot) running on port ${PORT}`);
 });
